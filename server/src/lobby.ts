@@ -1011,6 +1011,7 @@ export class Lobby {
 
     conn.send({ type: 'gameStart', map: game.map, players: game.toPlayerInfos(), you: conn.id, fog: room.fog });
     conn.send({ type: 'gamePaused', paused: true, by: '' });
+    game.sendSnapshotNow(); // show the board right away, even though it's paused
     game.start();
     this.broadcastRoomListToLobbyClients();
   }

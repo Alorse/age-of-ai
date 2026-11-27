@@ -65,6 +65,11 @@ test('save in a match, restart, list by email and resume paused', () => {
   assert.equal(start.you, b.conn.id, 'loader controls the saved human slot');
   assert.ok(start.players.some((p) => p.id === b.conn.id && p.name === 'Ana'));
   assert.deepEqual(b.last('gamePaused'), { type: 'gamePaused', paused: true, by: '' });
+  // A paused game produces no snapshots, so the loader must get one right away —
+  // otherwise the screen shows an empty map until they resume.
+  const snap = b.last('snapshot');
+  assert.ok(snap, 'got an immediate snapshot while paused');
+  assert.ok(snap.units.some((u) => u.owner === b.conn.id), 'snapshot has my units');
 
   b.send({ type: 'setPause', paused: false });
   assert.equal(b.last('gamePaused')?.paused, false, 'can resume');

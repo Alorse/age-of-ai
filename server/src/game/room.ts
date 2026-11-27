@@ -246,6 +246,13 @@ export class Game {
     return Math.floor((this.tick * TICK_MS) / 1000);
   }
 
+  /** Pushes one snapshot right now, even while paused. A paused game sends no
+   *  snapshots, so a freshly loaded (paused) game would otherwise show an empty
+   *  map until someone resumes it. */
+  sendSnapshotNow(): void {
+    this.broadcastSnapshot();
+  }
+
   /** Snapshots the whole state into a plain JSON object (deep copy: the match
    *  keeps running without touching what was saved). */
   serialize(): SavedGameState {
