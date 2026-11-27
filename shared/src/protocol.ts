@@ -84,7 +84,25 @@ export type ClientMessage =
   | { type: 'chat'; text: string }
   | { type: 'setPause'; paused: boolean } // pausar/despausar a partida (qualquer jogador, tecla P)
   | { type: 'ping'; x: number; y: number } // sinaliza um ponto no minimapa (só aliados veem)
+  // Save/load games (stored on the server). No login: the EMAIL is the key —
+  // whoever types the same email sees the same games (no password, on purpose).
+  | { type: 'saveGame'; email: string } // in-game: store the current match state
+  | { type: 'listSaves'; email: string } // lobby: list the games saved under this email
+  | { type: 'loadSave'; email: string; saveId: string } // resume (starts paused)
+  | { type: 'deleteSave'; email: string; saveId: string }
   | { type: 'cmd'; cmd: GameCommand };
+
+/** Summary of a saved game (lobby list). */
+export interface SaveSummary {
+  id: string;
+  savedAt: number; // Date.now() at save time
+  savedBy: string; // name of the player who saved
+  /** Elapsed in-game time, in seconds. */
+  gameSeconds: number;
+  mode: GameMode;
+  terrain: TerrainKind;
+  players: { name: string; color: string; isBot: boolean; defeated: boolean }[];
+}
 
 // ---------- Servidor -> Cliente ----------
 
@@ -155,5 +173,9 @@ export type ServerMessage =
   | { type: 'gameOver'; winner: number; winnerName: string; won?: boolean }
   // Partida pausada/retomada (para TODOS da sala). `by` = quem mexeu (mostra na tela).
   | { type: 'gamePaused'; paused: boolean; by: string }
+  // Game saved successfully (sent only to the requester).
+  | { type: 'gameSaved'; save: SaveSummary }
+  // Saved games for the requested email.
+  | { type: 'saveList'; email: string; saves: SaveSummary[] }
   // Sinalização no minimapa (só chega aos ALIADOS do autor). `color` = cor do autor.
   | { type: 'ping'; x: number; y: number; color: string };
