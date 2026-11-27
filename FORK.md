@@ -28,6 +28,7 @@ npm test -w server
 |---|---|
 | `server/test/game-save.test.ts` | `Game.serialize()` / restore round trip, player-id remapping, resume after load, no aliasing of live state |
 | `server/test/saves.test.ts` | Save store: email normalization, per-email scoping, email never stored in clear, owner-only delete, path traversal, 20-save cap |
+| `server/test/fake-rooms.test.ts` | Fake showcase rooms are off by default; `FAKE_ROOMS=1` restores them |
 | `server/test/lobby-save.test.ts` | End to end through `Lobby`: save in a match, simulated server restart, list by email, load (paused, with an immediate snapshot), resume, other emails denied |
 
 ## Features
@@ -58,8 +59,12 @@ There is no login. The email acts as the key: whoever types the same email sees 
 - Storage: `server/src/saves.ts` writes one JSON file per save to `server/saves/` (git-ignored; override with `SAVES_DIR`). Only the **sha256 of the email** is written to disk. At most 20 saves per email; the oldest is dropped.
 - Protocol (`shared/src/protocol.ts`): `saveGame`, `listSaves`, `loadSave` and `deleteSave` go from client to server; `gameSaved` and `saveList` come back.
 
-**Known limitations**
+**Known limitations (saves)**
 
 - Anyone who knows an email can see, load and delete its saves. A password or magic link would be the next step if that matters.
 - Multiplayer saves resume as single player: friends' slots are played by bots.
 - Switching language mid-match leaves the new pause and save buttons in the old language until the next match. The upstream pause notice and minimap have the same limitation.
+
+### 3. No fake "in game" rooms
+
+Upstream's lobby lists 4–6 made-up rooms that are always "in game". They are generated from the clock in `generateFakeRooms`, so an empty lobby looks busy. In a local copy they are just confusing, so the fork turns them **off by default**. Set `FAKE_ROOMS=1` when starting the server to bring them back. The function itself is kept, so upstream's `scripts/fakerooms_test.ts` and future merges keep working.

@@ -1039,6 +1039,9 @@ export class Lobby {
       spectators: r.game?.spectators.size ?? 0,
     }));
     // Salas reais primeiro (as que dá pra entrar ficam no topo); vitrine embaixo.
+    // Fork: the fake "in game" showcase rooms are OFF by default (they confused
+    // local players). Set FAKE_ROOMS=1 to bring them back.
+    if (process.env.FAKE_ROOMS !== '1') return real;
     return [...real, ...generateFakeRooms(Date.now(), MAX_PLAYERS_PER_ROOM)];
   }
 
