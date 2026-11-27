@@ -20,9 +20,15 @@ export interface GameScreenDeps {
   onCommand: (cmd: GameCommand) => void;
   onChat: (text: string) => void;
   onTogglePause: () => void;
+  /** Opens the "save game" dialog. */
+  onSave: () => void;
   onPing: (x: number, y: number) => void;
   onBackToLobby: () => void;
 }
+
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
+const ICON_SAVE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v6h9V3M7 21v-7h10v7"/></svg>';
 
 export class GameScreen {
   readonly el: HTMLElement;
@@ -39,6 +45,8 @@ export class GameScreen {
   private connLost: ConnLostOverlay;
   private pauseOverlay!: HTMLElement;
   private pauseBy!: HTMLElement;
+  /** Visible pause button (top-right, next to the settings gear). */
+  private pauseBtn: HTMLButtonElement | null = null;
   /** "👁 N assistindo" — só existe pra quem JOGA. */
   private watchBadge: HTMLElement | null = null;
   /** Aviso de derrota com a partida ainda rolando (Assistir / Sair). */
@@ -124,8 +132,38 @@ export class GameScreen {
     this.pauseBy = el('div', 'pause-by', '');
     pbox.appendChild(this.pauseBy);
     pbox.appendChild(el('div', 'pause-hint', t('pause.hint')));
+    if (!spectating) {
+      // Clickable actions inside the (otherwise click-through) pause notice.
+      const pacts = el('div', 'pause-actions');
+      const bResume = el('button', 'btn primary', t('pause.resume'));
+      bResume.addEventListener('click', () => this.deps.onTogglePause());
+      const bSave = el('button', 'btn', t('save.btn'));
+      bSave.addEventListener('click', () => this.deps.onSave());
+      pacts.appendChild(bResume);
+      pacts.appendChild(bSave);
+      pbox.appendChild(pacts);
+    }
     this.pauseOverlay.appendChild(pbox);
     root.appendChild(this.pauseOverlay);
+
+    // Always-visible Pause / Save buttons. Pause used to exist only behind the
+    // P key, so most players never found it.
+    if (!spectating) {
+      const bar = el('div', 'game-actions');
+      this.pauseBtn = el('button', 'game-action-btn');
+      this.pauseBtn.title = t('pause.btn_tip');
+      this.pauseBtn.setAttribute('aria-label', t('pause.btn_tip'));
+      this.pauseBtn.innerHTML = ICON_PAUSE;
+      this.pauseBtn.addEventListener('click', () => this.deps.onTogglePause());
+      const saveBtn = el('button', 'game-action-btn');
+      saveBtn.title = t('save.btn');
+      saveBtn.setAttribute('aria-label', t('save.btn'));
+      saveBtn.innerHTML = ICON_SAVE;
+      saveBtn.addEventListener('click', () => this.deps.onSave());
+      bar.appendChild(this.pauseBtn);
+      bar.appendChild(saveBtn);
+      root.appendChild(bar);
+    }
 
     // DERROTA com a partida CONTINUANDO (ex.: 3 jogadores e você caiu primeiro).
     // Antes o cliente ignorava a própria derrota: o jogador ficava olhando uma
@@ -210,6 +248,10 @@ export class GameScreen {
     this.pauseOverlay.classList.toggle('hidden', !paused);
     this.pauseBy.textContent = paused && by ? t('pause.by', { name: by }) : '';
     this.input.setPaused(paused);
+    if (this.pauseBtn) {
+      this.pauseBtn.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
+      this.pauseBtn.classList.toggle('active', paused);
+    }
   }
 
   /** (Re)cria o HUD com os deps atuais + o som de clique dos botões. */

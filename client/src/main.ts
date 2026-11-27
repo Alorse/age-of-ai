@@ -14,6 +14,7 @@ import { RoomScreen } from './screens/room';
 import { GameScreen } from './screens/game';
 import { GameOverScreen } from './screens/gameover';
 import { SettingsOverlay } from './screens/settings';
+import { SavesOverlay } from './screens/saves';
 import './style.css';
 
 type ScreenName = 'name' | 'lobby' | 'room' | 'game';
@@ -74,6 +75,7 @@ const settingsOverlay = new SettingsOverlay({
     roomScreen.retranslate();
     gameScreen?.retranslate();
     settingsOverlay.retranslate();
+    savesOverlay.retranslate();
   },
   // "Sair da sala" pela engrenagem (funciona na sala E no meio do jogo). Em jogo o
   // servidor trata como desistência (o adversário ganha). Sai otimista pro lobby; o
@@ -94,6 +96,15 @@ const settingsOverlay = new SettingsOverlay({
   },
 });
 document.body.appendChild(settingsOverlay.el);
+
+// Saved games: one overlay, "save" mode in-game and "load" mode from the lobby.
+const savesOverlay = new SavesOverlay({
+  onSave: (email) => net.send({ type: 'saveGame', email }),
+  onList: (email) => net.send({ type: 'listSaves', email }),
+  onLoad: (email, saveId) => net.send({ type: 'loadSave', email, saveId }),
+  onDelete: (email, saveId) => net.send({ type: 'deleteSave', email, saveId }),
+});
+document.body.appendChild(savesOverlay.el);
 
 const gearBtn = document.createElement('button');
 gearBtn.id = 'settings-gear';
@@ -121,6 +132,7 @@ const lobbyScreen = new LobbyScreen({
   onJoinRoom: (roomId) => net.send({ type: 'joinRoom', roomId }),
   onSpectate: (roomId) => net.send({ type: 'spectate', roomId }),
   onRefresh: () => net.send({ type: 'listRooms' }),
+  onOpenSaves: () => savesOverlay.show('load'),
 });
 
 const roomScreen = new RoomScreen({
@@ -274,6 +286,7 @@ function dispatch(msg: ServerMessage): void {
         if (typeof params.age === 'number') params.age = AGE_NAMES[params.age] ?? params.age;
         if (typeof params.building === 'string') params.building = BUILDING_NAMES[params.building as BuildingType] ?? params.building;
         toast(t(msg.code, params), 'error');
+        if (savesOverlay.visible) savesOverlay.onError();
       } else if (msg.message) {
         toast(msg.message, 'error');
       }
@@ -289,11 +302,13 @@ function dispatch(msg: ServerMessage): void {
       if (connLostTimer !== null) { clearTimeout(connLostTimer); connLostTimer = null; }
       teardownGame();
       gameOverScreen.hide();
+      savesOverlay.hide();
       gamePaused = false;
       gameScreen = new GameScreen(msg.map, msg.players, msg.you, {
         onCommand: (cmd: GameCommand) => net.send({ type: 'cmd', cmd }),
         onChat: (text) => net.send({ type: 'chat', text }),
         onTogglePause: () => net.send({ type: 'setPause', paused: !gamePaused }),
+        onSave: () => savesOverlay.show('save'),
         onPing: (x, y) => net.send({ type: 'ping', x, y }),
         onBackToLobby: () => {
           teardownGame();
@@ -316,6 +331,15 @@ function dispatch(msg: ServerMessage): void {
         : msg.winnerName ? t('spec.end_winner', { winner: msg.winnerName })
         : t('spec.end_over');
       gameScreen?.showSpectateEnd(motivo);
+      break;
+    }
+    case 'gameSaved': {
+      savesOverlay.onSaved();
+      toast(t('save.saved'));
+      break;
+    }
+    case 'saveList': {
+      savesOverlay.setSaves(msg.email, msg.saves);
       break;
     }
     case 'gamePaused': {

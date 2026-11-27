@@ -51,3 +51,22 @@ export function saveName(name: string): void {
     // ignora
   }
 }
+
+const EMAIL_KEY = 'ageofai:saveEmail';
+
+/** Last email used to save/load games (local convenience only). */
+export function getSavedEmail(): string {
+  try {
+    return localStorage.getItem(EMAIL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveEmail(email: string): void {
+  try {
+    localStorage.setItem(EMAIL_KEY, email);
+  } catch {
+    // ignore
+  }
+}

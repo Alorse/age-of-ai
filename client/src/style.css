@@ -1067,3 +1067,46 @@ button.btn.trade-btn {
 
 /* Derrota com a partida continuando: dois caminhos (assistir ou sair). */
 .defeat-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+
+/* ===== Fork additions: Pause / Save buttons and the saved-games overlay ===== */
+.game-actions {
+  position: fixed; top: 12px; right: 60px; z-index: 35;
+  display: flex; gap: 8px;
+}
+.game-action-btn {
+  width: 40px; height: 40px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--gold); background: rgba(24, 18, 11, 0.82);
+  border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  transition: color 0.12s, border-color 0.12s, transform 0.12s;
+}
+.game-action-btn:hover, .game-action-btn.active { color: var(--gold-bright); border-color: var(--gold); }
+.game-action-btn:active { transform: translateY(1px); }
+/* The pause notice is click-through; only its buttons take clicks. */
+.pause-actions { display: flex; gap: 10px; justify-content: center; margin-top: 18px; pointer-events: auto; }
+
+.saves-overlay { z-index: 60; }
+.saves-card { width: 520px; align-items: stretch !important; text-align: left !important; }
+.saves-hint { margin: 0; color: var(--muted); font-size: 13.5px; }
+.saves-row { display: flex; gap: 8px; }
+.saves-email { flex: 1; min-width: 0; }
+.saves-status { min-height: 18px; font-size: 13.5px; color: var(--muted); }
+.saves-status.error { color: var(--red); }
+.saves-status.ok { color: var(--gold-bright); }
+.saves-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.save-item {
+  display: flex; gap: 10px; align-items: center; padding: 10px 12px;
+  border: 1px solid var(--border-dim); border-radius: 6px; background: rgba(0, 0, 0, 0.25);
+}
+.save-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.save-date { color: var(--text); font-weight: 600; }
+.save-meta { display: flex; gap: 12px; color: var(--muted); font-size: 12.5px; }
+.save-players { display: flex; flex-wrap: wrap; gap: 4px; }
+.save-chip { font-size: 12px; padding: 1px 7px; border: 1px solid; border-radius: 10px; color: var(--text); }
+.save-chip.dead { opacity: 0.45; text-decoration: line-through; }
+.save-acts { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 560px) {
+  .save-item { flex-direction: column; align-items: stretch; }
+  .save-acts { flex-direction: row; }
+}

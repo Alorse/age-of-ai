@@ -12,6 +12,8 @@ export interface LobbyScreenDeps {
   /** Entrar numa partida em andamento só pra assistir (não joga). */
   onSpectate: (roomId: string) => void;
   onRefresh: () => void;
+  /** Opens the saved-games list (resume a saved match). */
+  onOpenSaves: () => void;
 }
 
 // Ícone do cabeçalho (castelo).
@@ -68,7 +70,10 @@ export class LobbyScreen {
     createBtn.addEventListener('click', () => this.deps.onCreateRoom());
     const refreshBtn = el('button', 'btn lobby-refresh', t('lobby.refresh'));
     refreshBtn.addEventListener('click', () => this.deps.onRefresh());
+    const savesBtn = el('button', 'btn lobby-saves', t('save.lobby_btn'));
+    savesBtn.addEventListener('click', () => this.deps.onOpenSaves());
     actions.appendChild(createBtn);
+    actions.appendChild(savesBtn);
     actions.appendChild(refreshBtn);
     panel.appendChild(actions);
     return panel;
