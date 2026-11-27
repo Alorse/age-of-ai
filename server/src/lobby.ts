@@ -3,6 +3,7 @@
 import { MAX_PLAYERS_PER_ROOM, MIN_PLAYERS_TO_START, PLAYER_COLORS } from '@age/shared';
 import type { BotDifficulty, ClientMessage, GameMode, RoomPlayer, RoomSummary, ServerMessage, TerrainKind } from '@age/shared';
 import { Game, type RoomMember } from './game/room';
+import { deleteSave, listSaves, normalizeEmail, readOwnSave, toSummary, writeSave, type SavedPlayer } from './saves';
 
 export interface Connection {
   id: number;
@@ -247,6 +248,21 @@ export class Lobby {
       case 'ping':
         this.ping(conn, msg.x, msg.y);
         break;
+      case 'saveGame':
+        this.saveGame(conn, msg.email);
+        break;
+      case 'listSaves':
+        this.sendSaveList(conn, msg.email);
+        break;
+      case 'loadSave':
+        this.loadSave(conn, msg.email, msg.saveId);
+        break;
+      case 'deleteSave': {
+        const email = normalizeEmail(msg.email);
+        if (email && typeof msg.saveId === 'string') deleteSave(msg.saveId, email);
+        this.sendSaveList(conn, msg.email);
+        break;
+      }
       case 'cmd':
         this.cmd(conn, msg);
         break;
@@ -853,6 +869,150 @@ export class Lobby {
     const room = this.rooms.get(conn.roomId);
     if (!room || !room.inGame || !room.game) return;
     room.game.setPaused(conn.id, paused);
+  }
+
+  // ---------------- Save / load ----------------
+
+  /** Saves the running match (any human player in the room). */
+  private saveGame(conn: Connection, rawEmail: string): void {
+    const email = normalizeEmail(rawEmail);
+    if (!email) {
+      conn.send({ type: 'error', code: 'err.bad_email' });
+      return;
+    }
+    if (!conn.roomId) return;
+    const room = this.rooms.get(conn.roomId);
+    const game = room?.game;
+    if (!room || !room.inGame || !game || !game.canSave) {
+      conn.send({ type: 'error', code: 'err.save_failed' });
+      return;
+    }
+    const players: SavedPlayer[] = [...game.players.values()].map((p) => {
+      const m = room.members.get(p.id);
+      const isBot = game.botIds.has(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        isBot,
+        difficulty: isBot ? p.difficulty ?? m?.difficulty : undefined,
+        team: p.team,
+        defeated: p.defeated,
+        clientId: isBot ? undefined : m?.clientId ?? this.conns.get(p.id)?.clientId,
+      };
+    });
+    try {
+      const file = writeSave(email, {
+        savedAt: Date.now(),
+        savedBy: conn.name,
+        room: { mode: room.mode, terrain: room.terrain, fog: room.fog, broadcast: room.broadcast },
+        players,
+        gameSeconds: game.gameSeconds,
+        state: game.serialize(),
+      });
+      conn.send({ type: 'gameSaved', save: toSummary(file) });
+    } catch (err) {
+      console.error('Failed to save game:', err);
+      conn.send({ type: 'error', code: 'err.save_failed' });
+    }
+  }
+
+  private sendSaveList(conn: Connection, rawEmail: string): void {
+    const email = normalizeEmail(rawEmail);
+    if (!email) {
+      conn.send({ type: 'error', code: 'err.bad_email' });
+      return;
+    }
+    conn.send({ type: 'saveList', email, saves: listSaves(email).map(toSummary) });
+  }
+
+  /** Resumes a saved match in a NEW room. The loader takes their own human slot
+   *  (same browser) — or else the first human slot still alive. Other human
+   *  slots become bots (those friends aren't here to play). Starts PAUSED. */
+  private loadSave(conn: Connection, rawEmail: string, saveId: string): void {
+    const email = normalizeEmail(rawEmail);
+    const file = email && typeof saveId === 'string' ? readOwnSave(saveId, email) : null;
+    if (!file || file.state?.version !== 1) {
+      conn.send({ type: 'error', code: 'err.save_not_found' });
+      return;
+    }
+    const alive = file.players.filter((p) => !p.defeated && !p.isBot);
+    const mine = alive.find((p) => conn.clientId && p.clientId === conn.clientId) ?? alive[0];
+    if (!mine) {
+      conn.send({ type: 'error', code: 'err.save_not_found' });
+      return;
+    }
+    if (conn.roomId) this.removeFromRoom(conn, conn.roomId);
+    if (conn.spectatingRoomId) this.stopSpectating(conn);
+
+    const idMap = new Map<number, number>();
+    const gameMembers: RoomMember[] = file.players.map((p) => {
+      const isMe = p === mine;
+      const id = isMe ? conn.id : this.nextPlayerId++;
+      idMap.set(p.id, id);
+      return {
+        id,
+        name: isMe ? conn.name : p.isBot ? p.name : `${p.name} (bot)`,
+        color: p.color,
+        isBot: !isMe,
+        difficulty: isMe ? undefined : p.difficulty ?? 'normal',
+        team: p.team,
+      };
+    });
+
+    const room: Room = {
+      id: this.genRoomId(),
+      hostId: conn.id,
+      members: new Map(),
+      inGame: true,
+      game: null,
+      mode: file.room.mode,
+      fog: file.room.fog,
+      terrain: file.room.terrain,
+      broadcast: file.room.broadcast,
+      lastActivity: Date.now(),
+    };
+    file.players.forEach((p, i) => {
+      if (p.defeated) return; // defeated players don't take a room slot
+      const m = gameMembers[i];
+      room.members.set(m.id, {
+        id: m.id,
+        ready: !!m.isBot,
+        joinOrder: this.joinCounter++,
+        isBot: m.isBot,
+        difficulty: m.difficulty,
+        team: m.team,
+        name: m.isBot ? m.name : undefined,
+        clientId: m.isBot ? undefined : conn.clientId,
+      });
+    });
+
+    let game: Game;
+    try {
+      game = new Game(
+        gameMembers,
+        (playerId, msg) => {
+          const c = this.conns.get(playerId);
+          if (c) c.send(msg);
+        },
+        (_winner, winnerName) => this.onGameOver(room.id, winnerName),
+        room.mode,
+        room.terrain,
+        { state: file.state, idMap },
+      );
+    } catch (err) {
+      console.error('Failed to load game:', err);
+      conn.send({ type: 'error', code: 'err.save_not_found' });
+      return;
+    }
+    room.game = game;
+    this.rooms.set(room.id, room);
+    conn.roomId = room.id;
+
+    conn.send({ type: 'gameStart', map: game.map, players: game.toPlayerInfos(), you: conn.id, fog: room.fog });
+    conn.send({ type: 'gamePaused', paused: true, by: '' });
+    game.start();
+    this.broadcastRoomListToLobbyClients();
   }
 
   /** Sinaliza (ping) no minimapa — o Game repassa só aos aliados. */
