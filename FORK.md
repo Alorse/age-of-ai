@@ -29,6 +29,7 @@ npm test -w server
 | `server/test/game-save.test.ts` | `Game.serialize()` / restore round trip, player-id remapping, resume after load, no aliasing of live state |
 | `server/test/saves.test.ts` | Save store: email normalization, per-email scoping, email never stored in clear, owner-only delete, path traversal, 20-save cap |
 | `server/test/fake-rooms.test.ts` | Fake showcase rooms are off by default; `FAKE_ROOMS=1` restores them |
+| `server/test/spawn-position.test.ts` | Trained units spawn in front of the building (toward the camera) |
 | `server/test/lobby-save.test.ts` | End to end through `Lobby`: save in a match, simulated server restart, list by email, load (paused, with an immediate snapshot), resume, other emails denied |
 
 ## Features
@@ -68,3 +69,7 @@ There is no login. The email acts as the key: whoever types the same email sees 
 ### 3. No fake "in game" rooms
 
 Upstream's lobby lists 4–6 made-up rooms that are always "in game". They are generated from the clock in `generateFakeRooms`, so an empty lobby looks busy. In a local copy they are just confusing, so the fork turns them **off by default**. Set `FAKE_ROOMS=1` when starting the server to bring them back. The function itself is kept, so upstream's `scripts/fakerooms_test.ts` and future merges keep working.
+
+### 4. Trained units spawn in front of the building
+
+Upstream placed a newly trained unit on the first free tile of the ring around the building. That ring starts at the top-left corner, which in the isometric view (`screenY ∝ x + y`) is **behind** the building, so new units were hidden. `findFreeSpotNear` in `server/src/game/room.ts` now sorts the ring by depth: front tiles first, and on ties the tile closest to the building's vertical axis. If the front is blocked, it falls back to the next free tile toward the back.

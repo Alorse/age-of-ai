@@ -1554,7 +1554,15 @@ export class Game {
   }
 
   private findFreeSpotNear(bx: number, by: number, size: number, grid: Grid = this.grid): { x: number; y: number } | null {
-    const ring = ringTiles(bx - 1, by - 1, bx + size, by + size);
+    // Fork: try the FRONT of the building first. Screen height in this isometric
+    // view grows with (x + y), so the ring is sorted by depth (deepest = closest
+    // to the camera, i.e. in front); ties go to the tile nearest the building's
+    // vertical axis, so units appear right below it instead of off to a side.
+    // The old order started at the top-left corner — hidden behind the building.
+    const axis = bx - by;
+    const ring = ringTiles(bx - 1, by - 1, bx + size, by + size).sort(
+      (p, q) => q.x + q.y - (p.x + p.y) || Math.abs(p.x - p.y - axis) - Math.abs(q.x - q.y - axis),
+    );
     for (const p of ring) {
       if (isWalkable(grid, p.x, p.y)) return p;
     }
