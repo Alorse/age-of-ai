@@ -89,6 +89,35 @@ export interface RoomMember {
 
 export type SendFn = (playerId: number, msg: ServerMessage) => void;
 
+/** FULL match state as plain JSON — what goes into a save file. Everything the
+ *  simulation needs to continue exactly where it stopped; the bot AI keeps no
+ *  memory of its own (it recomputes everything from this state each tick). */
+export interface SavedGameState {
+  version: 1;
+  size: number;
+  tiles: number[];
+  /** `grid.blocked` / `navalGrid.blocked` as a compact '0'/'1' string. */
+  blocked: string;
+  navalBlocked: string;
+  nextId: number;
+  tick: number;
+  marketPrices: MarketPrices;
+  units: Unit[];
+  buildings: Building[];
+  nodes: ResNode[];
+  sheep: Sheep[];
+  players: (Omit<GamePlayer, 'techs'> & { techs: string[] })[];
+  botIds: number[];
+  recentAttacks: [number, { x: number; y: number; tick: number }][];
+}
+
+const encodeBits = (a: Uint8Array): string => Array.from(a, (v) => (v ? '1' : '0')).join('');
+const decodeBits = (s: string, n: number): Uint8Array => {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n && i < s.length; i++) out[i] = s.charCodeAt(i) === 49 ? 1 : 0;
+  return out;
+};
+
 export class Game {
   readonly grid: Grid;
   /** Grade dos BARCOS: bloqueia grama; água funda e raso são passáveis. */
@@ -126,7 +155,20 @@ export class Game {
     private readonly onGameOver: (winner: number, winnerName: string) => void,
     mode: GameMode = 'normal',
     terrain: TerrainKind = 'classic',
+    /** Resume a saved match instead of generating a new one. `members` carries
+     *  the NEW identities (ids of this session); `idMap` maps saved id -> new id. */
+    restore?: { state: SavedGameState; idMap: Map<number, number> },
   ) {
+    if (restore) {
+      const st = restore.state;
+      const n = st.size * st.size;
+      this.grid = { size: st.size, tiles: st.tiles, blocked: decodeBits(st.blocked, n) };
+      this.navalGrid = { size: st.size, tiles: st.tiles, blocked: decodeBits(st.navalBlocked, n) };
+      this.map = { size: st.size, tiles: st.tiles };
+      this.nextId = st.nextId;
+      this.loadSavedState(st, restore.idMap, members);
+      return;
+    }
     const gen = generateMap(members.length, undefined, terrain);
     this.grid = gen.grid;
     this.map = { size: gen.grid.size, tiles: gen.grid.tiles };
@@ -190,6 +232,81 @@ export class Game {
 
   start(): void {
     this.timer = setInterval(() => this.step(), TICK_MS);
+  }
+
+  // ---------------- Save / load ----------------
+
+  /** false once the match is over (nothing left to save). */
+  get canSave(): boolean {
+    return !this.ended;
+  }
+
+  /** Elapsed in-game seconds (ticks * tick length). */
+  get gameSeconds(): number {
+    return Math.floor((this.tick * TICK_MS) / 1000);
+  }
+
+  /** Snapshots the whole state into a plain JSON object (deep copy: the match
+   *  keeps running without touching what was saved). */
+  serialize(): SavedGameState {
+    const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+    return {
+      version: 1,
+      size: this.grid.size,
+      tiles: [...this.grid.tiles],
+      blocked: encodeBits(this.grid.blocked),
+      navalBlocked: encodeBits(this.navalGrid.blocked),
+      nextId: this.nextId,
+      tick: this.tick,
+      marketPrices: { ...this.marketPrices },
+      units: clone([...this.units.values()]),
+      buildings: clone([...this.buildings.values()]),
+      nodes: clone([...this.nodes.values()]),
+      sheep: clone([...this.sheep.values()]),
+      players: [...this.players.values()].map((p) => ({ ...clone({ ...p, techs: undefined }), techs: [...p.techs] })),
+      botIds: [...this.botIds],
+      recentAttacks: clone([...this.recentAttacks.entries()]),
+    };
+  }
+
+  /** Loads a saved state, swapping the saved player ids for this session's ids
+   *  (connection ids change every time the server restarts). */
+  private loadSavedState(st: SavedGameState, idMap: Map<number, number>, members: RoomMember[]): void {
+    const remap = (owner: number): number => idMap.get(owner) ?? owner;
+    const fixUnit = (u: Unit): Unit => {
+      u.owner = remap(u.owner);
+      if (u.cargo) u.cargo = u.cargo.map(fixUnit);
+      return u;
+    };
+    this.tick = st.tick;
+    this.marketPrices = { ...st.marketPrices };
+    for (const u of st.units) this.units.set(u.id, fixUnit(u));
+    for (const b of st.buildings) {
+      b.owner = remap(b.owner);
+      if (b.garrison) b.garrison = b.garrison.map(fixUnit);
+      this.buildings.set(b.id, b);
+    }
+    for (const nd of st.nodes) this.nodes.set(nd.id, nd);
+    for (const sh of st.sheep) {
+      if (sh.owner !== SHEEP_WILD_OWNER) sh.owner = remap(sh.owner);
+      this.sheep.set(sh.id, sh);
+    }
+    const byId = new Map(members.map((m) => [m.id, m]));
+    for (const sp of st.players) {
+      const id = remap(sp.id);
+      const m = byId.get(id);
+      this.players.set(id, {
+        ...sp,
+        id,
+        name: m?.name ?? sp.name,
+        // a human slot turned into a bot on load gets the chosen difficulty
+        difficulty: m?.isBot ? (m.difficulty ?? sp.difficulty ?? 'normal') : undefined,
+        techs: new Set(sp.techs),
+      });
+      if (m?.isBot) this.botIds.add(id);
+    }
+    for (const [pid, at] of st.recentAttacks) this.recentAttacks.set(remap(pid), at);
+    this.paused = true; // resumes PAUSED: the player gets their bearings, then presses P
   }
 
   stop(): void {
