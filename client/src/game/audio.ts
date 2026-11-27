@@ -390,6 +390,13 @@ export class Sfx {
     this.noise(0.035, { filter: 3200, type: 'highpass', gain: 0.12 });
   }
 
+  /** Fork: soft two-note cue when a villager runs out of work. */
+  villagerIdle(): void {
+    if (this.play('idle', 0.7)) return;
+    this.tone(660, 0.09, { type: 'sine', gain: 0.13 });
+    this.tone(495, 0.15, { type: 'sine', gain: 0.11, delay: 0.09 });
+  }
+
   baseUnderAttack(): void {
     if (this.play('base_attack', 0.9)) return;
     this.tone(740, 0.16, { type: 'triangle', gain: 0.22, glideTo: 560 });

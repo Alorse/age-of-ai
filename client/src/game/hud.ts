@@ -177,7 +177,8 @@ export class Hud {
     ageSpan.appendChild(this.ageVal);
     top.appendChild(ageSpan);
     // botão de aldeão ocioso (AoE2): seleciona/centraliza o próximo parado
-    this.idleBtn = el('button', 'btn idle-vil hidden');
+    // Fork: 'pulse' makes the button glow while it's visible (any idle villager).
+    this.idleBtn = el('button', 'btn idle-vil pulse hidden');
     this.idleBtn.title = t('hud.idle_tip');
     const idleIco = el('span', 'res-ico');
     idleIco.innerHTML = IDLE_VIL_SVG;
@@ -291,7 +292,7 @@ export class Hud {
     for (const u of this.gs.units.values()) {
       if (u.owner === this.gs.you && u.type === 'villager' && u.state === 'idle') idle++;
     }
-    const idleTxt = String(idle);
+    const idleTxt = t(idle === 1 ? 'hud.idle_count_one' : 'hud.idle_count', { n: idle }); // fork: "2 idle", not just "2"
     if (this.idleVal.textContent !== idleTxt) this.idleVal.textContent = idleTxt;
     this.idleBtn.classList.toggle('hidden', idle === 0);
     const age = me.age ?? 1;

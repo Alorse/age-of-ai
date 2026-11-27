@@ -65,6 +65,11 @@ export class GameScreen {
   private sndUnits = -1;
   private sndCombatAt = 0;
   private lastBaseAlertAt = -Infinity;
+  /** Fork: idle-villager notice (count seen last frame, last time it was shown). */
+  private idlePrev = -1;
+  private lastIdleNoticeAt = -Infinity;
+  private idleNotice: HTMLButtonElement | null = null;
+  private idleNoticeTimer = 0;
   private nextOwl = 0;
   private nextWorkSound = 0;
   private workListenX = Number.NaN;
@@ -163,6 +168,14 @@ export class GameScreen {
       bar.appendChild(this.pauseBtn);
       bar.appendChild(saveBtn);
       root.appendChild(bar);
+
+      // Clickable "idle villagers" notice under the top bar.
+      this.idleNotice = el('button', 'idle-notice hidden');
+      this.idleNotice.addEventListener('click', () => {
+        this.hideIdleNotice();
+        this.selectNextIdleVillager();
+      });
+      root.appendChild(this.idleNotice);
     }
 
     // DERROTA com a partida CONTINUANDO (ex.: 3 jogadores e você caiu primeiro).
@@ -347,6 +360,33 @@ export class GameScreen {
 
   /** Toca sons de eventos detectando mudanças entre snapshots (era, pesquisa,
    *  treino concluído). Comparação barata por frame. */
+  /** Fork: when the number of idle villagers goes UP, show a clickable notice
+   *  (and a soft sound) so the player knows someone is free. Throttled to one
+   *  every 8 s. A freshly trained villager already plays the "trained" sound,
+   *  so in that case the notice stays silent. */
+  private checkIdleVillagers(now: number, justTrained: boolean): void {
+    if (this.isSpectating || !this.idleNotice) return;
+    let idle = 0;
+    for (const u of this.state.units.values()) {
+      if (u.owner === this.state.you && u.type === 'villager' && u.state === 'idle') idle++;
+    }
+    const prev = this.idlePrev;
+    this.idlePrev = idle;
+    if (idle === 0) { this.hideIdleNotice(); return; }
+    if (prev < 0 || idle <= prev || now - this.lastIdleNoticeAt < 8000) return;
+    this.lastIdleNoticeAt = now;
+    if (!justTrained) this.sfx.villagerIdle();
+    this.idleNotice.textContent = t(idle === 1 ? 'hud.idle_notice_one' : 'hud.idle_notice', { n: idle });
+    this.idleNotice.classList.remove('hidden');
+    window.clearTimeout(this.idleNoticeTimer);
+    this.idleNoticeTimer = window.setTimeout(() => this.hideIdleNotice(), 5000);
+  }
+
+  private hideIdleNotice(): void {
+    window.clearTimeout(this.idleNoticeTimer);
+    this.idleNotice?.classList.add('hidden');
+  }
+
   private playEventSounds(now: number): void {
     // coruja cruzando o céu: pio ocasional (~1x/min)
     if (this.nextOwl === 0) this.nextOwl = now + 25000 + Math.random() * 35000;
@@ -391,8 +431,10 @@ export class GameScreen {
     this.sndTechs = techCount;
     let mine = 0;
     for (const u of this.state.units.values()) if (u.owner === this.state.you) mine++;
-    if (this.sndUnits >= 0 && mine > this.sndUnits) this.sfx.trained();
+    const justTrained = this.sndUnits >= 0 && mine > this.sndUnits;
+    if (justTrained) this.sfx.trained();
     this.sndUnits = mine;
+    this.checkIdleVillagers(now, justTrained);
 
     // combate: sons de golpe/morte/destruição para o que surgiu desde o último
     // frame — só do que está À VISTA (batalha escondida na névoa não faz som)

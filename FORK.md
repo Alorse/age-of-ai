@@ -73,3 +73,10 @@ Upstream's lobby lists 4–6 made-up rooms that are always "in game". They are g
 ### 4. Trained units spawn in front of the building
 
 Upstream placed a newly trained unit on the first free tile of the ring around the building. That ring starts at the top-left corner, which in the isometric view (`screenY ∝ x + y`) is **behind** the building, so new units were hidden. `findFreeSpotNear` in `server/src/game/room.ts` now sorts the ring by depth: front tiles first, and on ties the tile closest to the building's vertical axis. If the front is blocked, it falls back to the next free tile toward the back.
+
+### 5. Idle villagers are easier to notice
+
+Upstream already had an idle-villager button: the villager icon and number in the top bar, also on the `.` key and the 👷 minimap button. Each click selects the next idle villager and centers the camera on it. It was easy to miss, so the fork adds:
+
+- **Label and glow:** the button reads "2 idle" / "2 desocupados" / "2 ociosos" instead of a bare number, and pulses gold while any villager is idle (`.idle-vil.pulse`; turned off under `prefers-reduced-motion`).
+- **Notice:** when the idle count goes **up**, a clickable notice appears under the top bar for 5 s. Clicking it jumps to the next idle villager. A soft two-note sound plays (`Sfx.villagerIdle`; a `sounds/idle` sample overrides it if added). It is throttled to once every 8 s, and the sound is skipped when the new idle villager was just trained, since the "trained" sound already plays. Logic lives in `GameScreen.checkIdleVillagers` (`client/src/screens/game.ts`).
